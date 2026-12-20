@@ -89,3 +89,12 @@ class RecoveryTests(unittest.TestCase):
     def test_single_attempt(self):
         self.run_check()
         self.rm.create_job.assert_called_once()
+
+    def test_rate_limit_defers_without_resubmission(self):
+        class ServiceError(Exception):
+            status = 429
+            operation_name = 'create_job'
+        self.sdk.exceptions.ServiceError = ServiceError
+        with patch.dict('sys.modules', oci=self.sdk), patch('sys.argv', ['retry.py', 'apply']),                 patch('retry.apply', side_effect=ServiceError) as attempt:
+            retry.main()
+            attempt.assert_called_once()

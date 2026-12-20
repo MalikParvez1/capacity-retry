@@ -116,17 +116,13 @@ def apply():
 def main():
     if sys.argv[1:] == ['apply']:
         import oci
-        config = os.environ['OCI_CONFIG']
-        for attempt in range(3):
-            try:
-                os.environ['OCI_CONFIG'] = config
-                print(apply())
-                break
-            except oci.exceptions.ServiceError as err:
-                print('API status', err.status, err.operation_name)
-                if attempt == 2 or err.status not in (429, 500, 502, 503, 504):
-                    raise
-                time.sleep(8 * (attempt + 1))
+        try:
+            print(apply())
+        except oci.exceptions.ServiceError as err:
+            print('API status', err.status, err.operation_name)
+            if err.status != 429:
+                raise
+            print('::warning::Rate limited. Deferring to the next scheduled check.')
     elif not down():
         print('Healthy.')
     elif os.getenv('READY') != 'true':
