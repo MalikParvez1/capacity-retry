@@ -73,7 +73,7 @@ def apply():
     compartment = settings['compartment']
     if compartment == tenant or not compartment.startswith('ocid1.compartment.'):
         raise ValueError()
-    rm = oci.resource_manager.ResourceManagerClient(cfg)
+    rm = oci.resource_manager.ResourceManagerClient(cfg, retry_strategy=oci.retry.NoneRetryStrategy())
     job = latest(rm, stack)
     if not eligible(job):
         return 'No failed apply to retry.'
@@ -115,7 +115,18 @@ def apply():
 
 def main():
     if sys.argv[1:] == ['apply']:
-        print(apply())
+        import oci
+        config = os.environ['OCI_CONFIG']
+        for attempt in range(3):
+            try:
+                os.environ['OCI_CONFIG'] = config
+                print(apply())
+                break
+            except oci.exceptions.ServiceError as err:
+                print('API status', err.status, err.operation_name)
+                if attempt == 2 or err.status not in (429, 500, 502, 503, 504):
+                    raise
+                time.sleep(8 * (attempt + 1))
     elif not down():
         print('Healthy.')
     elif os.getenv('READY') != 'true':
