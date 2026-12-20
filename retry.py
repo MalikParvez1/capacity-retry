@@ -74,7 +74,7 @@ def apply():
     job = latest(rm, stack)
     if not eligible(job):
         return 'No failed apply to retry.'
-    if b'out of host capacity' not in rm.get_job_logs_content(job.id).data.content.lower():
+    if 'out of host capacity' not in rm.get_job_logs_content(job.id).data.lower():
         return 'Other failure. Inspect manually.'
     current = rm.get_stack(stack).data
     if (current.lifecycle_state != 'ACTIVE' or current.compartment_id != tenant or
