@@ -24,7 +24,7 @@ jobs:
           HEALTH_URL: ${{ secrets.HEALTH_URL }}
           READY: ${{ secrets.OCI_CONFIG != '' }}
       - if: steps.check.outputs.retry == 'true'
-        run: python3 -m pip install --only-binary=:all: oci==2.195.0
+        run: python3 -m pip install --only-binary=':all:' oci==2.195.0
       - if: steps.check.outputs.retry == 'true'
         run: python3 retry.py apply
         env:
