@@ -70,6 +70,9 @@ def apply():
     cfg = settings['credentials']
     stack = settings['stack']
     tenant = cfg['tenancy']
+    compartment = settings['compartment']
+    if compartment == tenant or not compartment.startswith('ocid1.compartment.'):
+        raise ValueError()
     rm = oci.resource_manager.ResourceManagerClient(cfg)
     job = latest(rm, stack)
     if not eligible(job):
@@ -77,10 +80,10 @@ def apply():
     if 'out of host capacity' not in rm.get_job_logs_content(job.id).data.lower():
         return 'Other failure. Inspect manually.'
     current = rm.get_stack(stack).data
-    if (current.lifecycle_state != 'ACTIVE' or current.compartment_id != tenant or
+    if (current.lifecycle_state != 'ACTIVE' or current.compartment_id != compartment or
             current.variables != settings['variables'] or
             current.variables['region'] != cfg['region'] or
-            current.variables['compartment_ocid'] != tenant):
+            current.variables['compartment_ocid'] != compartment):
         raise ValueError()
     with zipfile.ZipFile(io.BytesIO(rm.get_stack_tf_config(stack).data.content)) as archive:
         files = archive.infolist()
@@ -94,7 +97,7 @@ def apply():
     storage = oci.core.BlockstorageClient(cfg)
     def occupied(method, **kwargs):
         rows = oci.pagination.list_call_get_all_results(
-            method, compartment_id=tenant, **kwargs).data
+            method, compartment_id=compartment, **kwargs).data
         return any(row.lifecycle_state != 'TERMINATED' for row in rows)
     domains = oci.identity.IdentityClient(cfg).list_availability_domains(tenant).data
     if (not domains or occupied(compute.list_instances) or occupied(storage.list_volumes)

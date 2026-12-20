@@ -42,9 +42,9 @@ class RecoveryTests(unittest.TestCase):
         self.job = SimpleNamespace(operation='APPLY', lifecycle_state='FAILED', id='job')
         self.rm.list_jobs.return_value.data = [self.job]
         self.rm.get_job_logs_content.return_value.data = 'Out of host capacity.'
-        variables = {'region': 'test', 'compartment_ocid': 'root'}
+        variables = {'region': 'test', 'compartment_ocid': 'ocid1.compartment.test'}
         self.rm.get_stack.return_value.data = SimpleNamespace(
-            lifecycle_state='ACTIVE', compartment_id='root', variables=variables)
+            lifecycle_state='ACTIVE', compartment_id='ocid1.compartment.test', variables=variables)
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, 'w') as archive:
             archive.writestr('main.tf', b'example')
@@ -58,7 +58,7 @@ class RecoveryTests(unittest.TestCase):
         self.inventory = self.sdk.pagination.list_call_get_all_results.return_value
         self.inventory.data = []
         self.config = json.dumps(dict(credentials=dict(tenancy='root', region='test'),
-                                      stack='stack', variables=variables,
+                                      stack='stack', compartment='ocid1.compartment.test', variables=variables,
                                       files={'main.tf': retry.digest(b'example')}))
 
     def run_check(self, healthy=False):
