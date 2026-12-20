@@ -29,3 +29,63 @@ class Tests(unittest.TestCase):
                                   'security_list', 'subnet', 'instance')]
         for count in range(7):
             self.assertEqual(retry.network_only(dict(resources=resources[:count])), count == 5)
+
+
+class RecoveryTests(unittest.TestCase):
+    def setUp(self):
+        import io
+        import json
+        import zipfile
+        from unittest.mock import MagicMock
+        self.sdk = MagicMock()
+        self.rm = self.sdk.resource_manager.ResourceManagerClient.return_value
+        self.job = SimpleNamespace(operation='APPLY', lifecycle_state='FAILED', id='job')
+        self.rm.list_jobs.return_value.data = [self.job]
+        self.rm.get_job_logs_content.return_value.data = 'Out of host capacity.'
+        variables = {'region': 'test', 'compartment_ocid': 'root'}
+        self.rm.get_stack.return_value.data = SimpleNamespace(
+            lifecycle_state='ACTIVE', compartment_id='root', variables=variables)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as archive:
+            archive.writestr('main.tf', b'example')
+        self.rm.get_stack_tf_config.return_value.data.content = buf.getvalue()
+        resources = [dict(mode='managed', instances=[{}], type='oci_core_' + kind)
+                     for kind in ('vcn', 'internet_gateway', 'route_table',
+                                  'security_list', 'subnet')]
+        self.rm.get_stack_tf_state.return_value.data.content = json.dumps(dict(resources=resources))
+        self.sdk.identity.IdentityClient.return_value.list_availability_domains.return_value.data = [
+            SimpleNamespace(name='zone')]
+        self.inventory = self.sdk.pagination.list_call_get_all_results.return_value
+        self.inventory.data = []
+        self.config = json.dumps(dict(credentials=dict(tenancy='root', region='test'),
+                                      stack='stack', variables=variables,
+                                      files={'main.tf': retry.digest(b'example')}))
+
+    def run_check(self, healthy=False):
+        with patch.dict('sys.modules', oci=self.sdk), patch.dict(
+                'os.environ', OCI_CONFIG=self.config), patch('retry.probe', return_value=healthy):
+            retry.apply()
+
+    def test_only_capacity(self):
+        self.rm.get_job_logs_content.return_value.data = 'Permission denied'
+        self.run_check()
+        self.rm.create_job.assert_not_called()
+
+    def test_existing_volume(self):
+        self.inventory.data = [SimpleNamespace(lifecycle_state='AVAILABLE')]
+        self.run_check()
+        self.rm.create_job.assert_not_called()
+
+    def test_recovered(self):
+        self.run_check(True)
+        self.rm.create_job.assert_not_called()
+
+    def test_changed_stack(self):
+        self.rm.get_stack.return_value.data.variables['region'] = 'elsewhere'
+        with self.assertRaises(ValueError):
+            self.run_check()
+        self.rm.create_job.assert_not_called()
+
+    def test_single_attempt(self):
+        self.run_check()
+        self.rm.create_job.assert_called_once()
